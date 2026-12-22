@@ -173,7 +173,7 @@ with a Developer ID certificate and notarized by Apple.
 
 ## Platform support
 
-CokacRemote is a macOS host only. Windows and Linux are not supported.
+This release is for macOS. The Windows host has no released build; it can be built from source.
 
 ## Checksums (SHA-256)
 

@@ -18,8 +18,17 @@ This builds `CokacRemote.app`, installs it to `~/Applications/CokacRemote.app`, 
 
 Settings are persisted in `~/Library/Application Support/CokacRemote/settings.json`.
 
+### Windows
+Requires CMake 3.24+ and Visual Studio 2022 Build Tools. See [windows/README.md](../windows/README.md) for setup, tests and packaging:
+
+```powershell
+.\windows\build.ps1 -Architecture x64
+```
+
+`.github/workflows/build-windows.yml` builds it, runs the unit, TailRTC and HTTP contract tests, and keeps the unsigned EXE and ZIP as workflow artifacts.
+
 ### Slim WebRTC Source Build (macOS Benchmark / Receiver Harness Only)
-The production build uses the in-tree C `tailrtc/` engine. If you want to run the macOS head-to-head `MediaTransport` benchmark against libwebrtc M158 as a reference receiver:
+The production builds use the in-tree C `tailrtc/` engine. If you want to run the macOS head-to-head `MediaTransport` benchmark against libwebrtc M158 as a reference receiver:
 
 ```sh
 # macOS: build slim WebRTC.xcframework for the reference receiver / benchmark harness

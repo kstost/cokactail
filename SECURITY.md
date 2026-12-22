@@ -27,19 +27,26 @@ Off by default. Turned on from the menu bar icon (Allow Remote Access at the Log
 - **Requirements**: FileVault off (otherwise nothing runs after a restart until the disk is unlocked at the Mac), and Tailscale running as a system daemon so that it is connected before login.
 - **Limits and risks**: a network-reachable service runs as root before login, protected by the remote password and by Tailscale alone, so use a long password that is used nowhere else. The remote password only shows the login window; logging in still takes an account password. A program running in your account can change the remote password in your settings, as it could before, and the changed password then applies at the login window too. With FileVault off, the disk can be read by anyone who has the Mac. This mode has unit tests but has not yet been confirmed on a real Mac; whether macOS lets the root copy capture the login window with the Screen Recording permission given to the app is the part most in need of that check.
 
-## Access Log (macOS)
+## Access Log
 
-The macOS host keeps a record of who reached it and when, so that sign-in attempts you did not make are visible. Read it with `cokacremote log [N]`, in Console.app under Log Reports, or directly at `~/Library/Logs/CokacRemote/access.log`.
+The host keeps a record of who reached it and when, so that sign-in attempts you did not make are visible. Read it with `cokacremote log [N]`, or directly at `~/Library/Logs/CokacRemote/access.log` (also in Console.app under Log Reports) or, on Windows, `%ProgramData%\CokacRemote\Logs\access.log`.
 
 - **Recorded**: the host starting; each sign-in that worked (`login-ok`) or failed (`login-failed`); attempts refused while too many wrong passwords are being counted (`login-blocked`) or because no password is set (`login-refused`); sign-outs; password changes; connections that passed the password check but could not be started (`session-failed`, with the reason); and each remote session starting and ending, with its length and, when it was closed because the sign-in ended, the reason. Each line has the local time and the other device's tailnet address, and for sessions its Tailscale name.
 - **Never recorded**: passwords (right or wrong), session tokens, anything shown on the screen or typed, clipboard contents, and file names.
-- **Storage**: a text file readable only by your user (`0600`, in a `0700` folder). Nothing in it is ever deleted: when the file reaches about 1 MB it is set aside in the same folder under a name that carries the time (`access.log.20261220-213005-123`) and a new one is started. The files set aside stay until you remove them yourself, and `cokacremote log` reads back through them. Nothing is sent anywhere.
+- **Storage**: a text file readable only by your user (`0600`, in a `0700` folder). Nothing in it is ever deleted: when the file reaches about 1 MB it is set aside in the same folder under a name that carries the time (`access.log.20261220-213005-123`) and a new one is started. The files set aside stay until you remove them yourself, and `cokacremote log` reads back through them. On Windows the folder has the same private permissions as the settings file next to it. Nothing is sent anywhere.
 - **Repeated attempts are counted, not listed**: a sign-in attempt that fails or is refused can be made without limit by any device on the tailnet, so only the first from an address is written at once; while they continue, one line a minute gives their number (`login-blocked peer=... repeated=412 within=60s`). The same holds for refused requests in the login window's log. Otherwise such attempts could make the log grow without limit. Sign-ins that worked, sign-outs and sessions are always written one by one.
 - **Limits**: someone with access to your user account on the host can read, edit or delete the file, so it is evidence against remote intruders, not against a compromised host. Requests that never try to sign in, such as a peer listing this device, are not recorded.
 
 ## Platform Coverage
 
-CokacRemote is a macOS host only, and everything above describes that host. The Windows and Linux hosts of upstream TailRemote are not part of this project; their sources were removed in 1.3.0.
+Everything above describes the macOS host. The Windows host has the same remote password, sign-in limits, Tailscale-only access and access log, with these differences:
+
+- **Media socket**: Windows has no `IP_BOUND_IF`. The socket is bound to this device's Tailscale address instead of to all addresses, and the session is refused if that fails. Packets whose source is not a Tailscale address are dropped as on macOS.
+- **No login window access and no Remote Unlock daemon**: nothing of CokacRemote runs before you sign in to Windows.
+- **Unsigned**: there is no released build. One you build yourself is not code-signed, so Windows SmartScreen warns about it.
+- **Less tested**: its unit and HTTP tests run on GitHub Actions. It has not been through a remote session on a real PC over Tailscale.
+
+The Linux host of upstream TailRemote is not part of this project.
 
 ## Releases, Updates & Privacy
 

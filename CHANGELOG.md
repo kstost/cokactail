@@ -3,6 +3,10 @@
 All notable changes are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## Unreleased
+
+- **Windows host, back from 1.1.0 (build from source)**: the Windows 10/11 x64 host that was removed in 1.3.0 is in the repository again, together with its tests and build workflow, and has caught up with the macOS host: the media socket is tied to the device's Tailscale address and a session is refused if that cannot be done, there is an access log with `cokacremote log`, and requests to other devices are bounded in size and time. Its unit and HTTP tests run on GitHub Actions. It has not been through a remote session on a real PC over Tailscale, and there is no released build.
+
 ## CokacRemote 1.3.2 (2026-12-20)
 
 - **Access log: nothing is deleted any more**: the log used to keep about 2 MB and drop older lines to make room. A full file is now set aside under a name that carries the time (`access.log.20261220-213005-123`) and kept until you remove it, and `cokacremote log` reads back through those files. The same holds for the login window's log.
