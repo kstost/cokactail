@@ -1,6 +1,7 @@
 import { api, logout, sessionHeaders } from './api.js';
 import { setAudioOffer } from './codec.js';
 import { viewerMatchTarget } from './display-mode.js';
+import { displayForShortcut } from './display-shortcuts.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
@@ -590,6 +591,7 @@ function startViewer() {
     getCurrent,
     getDisplay,
     getHostName: () => host?.name || 'host',
+    getHostPlatform: () => host?.platform,
     restoreStageFocus,
   });
   input = installInput({
@@ -605,12 +607,22 @@ function startViewer() {
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,
     onRemoteClipboardAction: transfer.noteRemoteClipboardAction,
+    onDisplayShortcut: (event) => {
+      const next = displayForShortcut(event, host?.displays, display?.id);
+      if (!next) return false;
+      if (next.id !== display?.id) {
+        if (!transfer.hasActionToast()) transfer.showToast(`${host.displays.indexOf(next) + 1} · ${next.name}`, 1200);
+        selectDisplay(next, false);
+      }
+      return true;
+    },
   });
   panels = installPanels({
     panel,
     toolbar,
     zoom,
     touchViewer,
+    phoneViewer,
     input,
     getHost,
     setHost: (next) => {
