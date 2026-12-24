@@ -33,7 +33,7 @@ export function canSwapCtrlCmd(hostPlatform, touchViewer = false) {
   return /Mac/i.test(plat) ? (hostPlatform === 'windows' || hostPlatform === 'linux') : hostPlatform === 'macos';
 }
 
-export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, pasteTimeoutMs = 10000 }) {
+export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, onDisplayShortcut, pasteTimeoutMs = 10000 }) {
   const rawTransmit = send;
   let wireButtons = 0;
   function transmit(event) {
@@ -494,9 +494,20 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     const raw = rawKeyCode(event);
     return matchesResolvedEntry(raw, event, resolvedCodes.get(raw));
   }
+  // Keys used up by a viewer shortcut: the host never saw them go down, so it gets no repeat or up.
+  const shortcutKeys = new Set();
   function hardwareKey(event) {
     const down = event.type === 'keydown';
     const raw = rawKeyCode(event);
+    if (down && !event.repeat) {
+      shortcutKeys.delete(raw);
+      if (raw && onDisplayShortcut?.(event)) shortcutKeys.add(raw);
+    }
+    if (shortcutKeys.has(raw)) {
+      event.preventDefault();
+      if (!down) shortcutKeys.delete(raw);
+      return;
+    }
     let code;
     if (down) {
       const entry = resolvedCodes.get(raw);

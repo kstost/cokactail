@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
 import { displayModeControls, getDisplayModeVersion, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
+import { displayShortcutFields } from './display-shortcut-fields.js';
 import { t } from './i18n.js';
 import { canSwapCtrlCmd } from './input.js';
 
@@ -79,6 +80,7 @@ export function installPanels({
   toolbar,
   zoom,
   touchViewer,
+  phoneViewer,
   input,
   getHost,
   setHost,
@@ -431,6 +433,11 @@ export function installPanels({
         controlsBox.append(modeHost);
         renderModeControls(hostSnapshot);
       }
+    }
+    if (!phoneViewer && (hostSnapshot.displays || []).length >= 2) {
+      const shortcutBox = el('div', null, 'controlsSection');
+      displayShortcutFields(shortcutBox, el);
+      content.append(el('div', null, 'panelDivider'), shortcutBox);
     }
     const generation = getSelectionGeneration();
     const listSignature = (h) =>
