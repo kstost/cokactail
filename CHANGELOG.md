@@ -6,6 +6,7 @@ Each release section is the single source of truth for GitHub Release notes (ext
 ## CokacRemote 1.4.13 (unreleased)
 
 - **Newer encryption library**: the connection now uses Mbed TLS 3.6.8 instead of 3.6.4, which brings the security fixes published since June 2025.
+- **A failed start no longer locks out the CLI**: a copy of the host that could not take its port, because another one already had it, replaced the key that the `cokacremote` commands use, so they were refused until the running host was restarted. The key is now written only once the port is taken.
 - **Stray connection aborts are ignored**: a message that ends the data channel is now accepted only if it carries the tag of that connection.
 
 ## CokacRemote 1.4.11 (unreleased)

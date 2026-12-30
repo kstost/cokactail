@@ -115,6 +115,7 @@ actor HostHTTPServer {
     nonisolated let localKey: String
     private let localKeyURL: URL?
     private var persistedLocalKey = false
+    private var stopped = false
     private var remoteOrigin: String?
     private var remoteAvailable = false
 
@@ -222,6 +223,7 @@ actor HostHTTPServer {
     }
 
     func stop() async {
+        stopped = true
         directGeneration &+= 1
         directConfig.enabled = false
         await stopDirect()
@@ -233,17 +235,25 @@ actor HostHTTPServer {
     }
 
     func run() async throws {
-        if let localKeyURL {
-            try LocalKeyStore.write(localKey, to: localKeyURL)
-            persistedLocalKey = true
-        }
         defer {
+            stopped = true
             if persistedLocalKey, let localKeyURL {
                 LocalKeyStore.remove(at: localKeyURL, matching: localKey)
                 persistedLocalKey = false
             }
         }
-        try await listener.run { request in await self.httpResponse(to: request) }
+        try await listener.run(onListening: { try await self.persistLocalKey() }) { request in
+            await self.httpResponse(to: request)
+        }
+    }
+
+    /// Written only once the port is ours: a second copy that fails to bind must not replace the key of the running host.
+    private func persistLocalKey() throws {
+        guard !stopped else { throw CancellationError() }
+        if let localKeyURL {
+            try LocalKeyStore.write(localKey, to: localKeyURL)
+            persistedLocalKey = true
+        }
     }
 
     func configureDirect(_ config: DirectNetworkConfig) async throws {
