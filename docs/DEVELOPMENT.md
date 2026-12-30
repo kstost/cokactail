@@ -49,14 +49,10 @@ Options: `SKIP_TESTS=1`, `ALLOW_SAME_VERSION=1` (rebuild an already tagged versi
 
 ## End-to-End Tests
 
-With a virtual display active on macOS, run the visual input fixture on the host:
+Web UI smoke test, which needs Chrome or Chromium but no running host (CI runs it too):
 
 ```sh
-swift tests/e2e/input-fixture.swift
+python3 tests/web_smoke.py
 ```
 
-On the viewer machine (Chrome + Node.js 22+):
-
-```sh
-HEADED=1 node tests/e2e/viewer.mjs "$HOST_URL/display/virtual" --fixture
-```
+`tests/e2e/release_smoke.py`, the upstream smoke test against a running host, does not work with this fork yet: the browser it starts sends neither the host's local key nor the remote password, so the host refuses it. Check video, audio, input and the clipboard by hand from another device before a release.
