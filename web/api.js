@@ -87,7 +87,7 @@ export async function login(password) {
   return true;
 }
 
-export async function api(path, method = 'GET', body, { signal } = {}) {
+export async function api(path, method = 'GET', body, { signal, blob = false } = {}) {
   if (method === 'GET' && path === '/api/status' && body === undefined && window.__trInitialStatus) {
     const initial = window.__trInitialStatus;
     window.__trInitialStatus = null;
@@ -108,6 +108,7 @@ export async function api(path, method = 'GET', body, { signal } = {}) {
       signal,
     });
   }
+  if (blob && response.ok) return response.blob();
   const text = await response.text();
   let data;
   try {

@@ -58,6 +58,49 @@ final class PlatformTransferTests: XCTestCase {
         XCTAssertEqual(payload["type"] as? String, "clipboard-rich")
     }
 
+    func testClipboardImageIsServedAsPNG() async throws {
+        let controller = HostController()
+        var events: [String] = []
+        controller.transfer.onClipboardEvent = { events.append($0) }
+        let pb = NSPasteboard(name: NSPasteboard.Name("cokacremote-image-\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+        controller.transfer.pasteboard = pb
+        func fetch() async -> HostResponse {
+            await controller.handle(HostRequest(
+                method: "GET", path: "/api/clipboard/image", body: Data(), local: true, direct: false,
+                directToken: nil, clientIP: "127.0.0.1", hostHeader: "127.0.0.1"
+            ))
+        }
+
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 3, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        pb.clearContents()
+        XCTAssertTrue(pb.setData(try XCTUnwrap(rep.tiffRepresentation), forType: .tiff))
+        XCTAssertTrue(pb.setString("cells", forType: .string))
+        controller.transfer.pollPasteboard()
+        let payload = try decodeEvent(try XCTUnwrap(events.first))
+        XCTAssertEqual(payload["type"] as? String, "clipboard-rich")
+        XCTAssertEqual(payload["image"] as? Bool, true)
+        XCTAssertEqual(payload["text"] as? String, "cells")
+
+        let converted = await fetch()
+        XCTAssertEqual(converted.status, 200)
+        XCTAssertEqual(converted.headers["content-type"], "image/png")
+        XCTAssertEqual(converted.body.prefix(4), Data([0x89, 0x50, 0x4E, 0x47]))
+        XCTAssertEqual(NSBitmapImageRep(data: converted.body)?.pixelsWide, 3)
+
+        // Concealed contents and a clipboard without an image are not served.
+        XCTAssertTrue(pb.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")))
+        let concealed = await fetch()
+        XCTAssertEqual(concealed.status, 404)
+        pb.clearContents()
+        XCTAssertTrue(pb.setString("only text", forType: .string))
+        let missing = await fetch()
+        XCTAssertEqual(missing.status, 404)
+    }
+
     func testPollEmitsClipboardRichForHtmlWithImageAndFallbackText() throws {
         let transfer = PlatformTransfer()
         var events: [String] = []

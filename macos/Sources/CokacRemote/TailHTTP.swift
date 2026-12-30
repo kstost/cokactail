@@ -575,6 +575,14 @@ final class TailHTTPConnection: @unchecked Sendable {
                 try await pacer.pace(bytes: data.count)
                 try await send(data); remaining -= data.count
             }
+        } else if response.body.count > 65536 {
+            // A clipboard image can be many megabytes: pace it like a file so the picture keeps going.
+            var rest = response.body[...]
+            while !rest.isEmpty {
+                let chunk = rest.prefix(65536)
+                try await pacer.pace(bytes: chunk.count)
+                try await send(chunk); rest = rest.dropFirst(chunk.count)
+            }
         } else if !response.body.isEmpty { try await send(response.body) }
     }
     func serve(_ handler: TailHTTPServer.Handler) async {

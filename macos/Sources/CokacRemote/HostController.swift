@@ -720,6 +720,8 @@ final class HostController {
                 response = stats
             case ("GET", "/api/drop-target"), ("POST", "/api/drop-target"):
                 response = try await handleDropTarget(req)
+            case ("GET", "/api/clipboard/image"):
+                return HostResponse(status: 200, type: "image/png", body: try await transfer.clipboardImagePNG())
             case ("POST", "/api/clipboard"):
                 response = try await handleClipboardPost(req)
             case ("POST", "/api/displays"):

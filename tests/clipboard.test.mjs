@@ -531,3 +531,108 @@ test('multi-file clipboard-file toast triggers all downloads and ignores stale s
     clock.restore();
   }
 });
+
+const remotePng = () => new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 8, 7])], { type: 'image/png' });
+const settle = () => flushMicrotasks(60);
+// Blob reads finish outside the microtask queue.
+const settleBlobs = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+
+test('remote image is written to the local clipboard and is not sent back on paste', async () => {
+  const clock = createFakeClock();
+  try {
+    const h = createClipboardHarness();
+    const png = remotePng();
+    h.setFetchHandler(async () => ({ ok: true, status: 200, blob: async () => png }));
+    await h.transfer.handleRemoteMessage({ type: 'clipboard-rich', image: true, text: 'A1' });
+    await settle();
+    assert.equal(h.fetchCalls[0].url, '/api/clipboard/image');
+    assert.equal(h.imageWrites.length, 1);
+    const [item] = h.imageWrites[0];
+    assert.equal(await item.getType('image/png'), png);
+    assert.equal(await (await item.getType('text/plain')).text(), 'A1');
+    assert.equal(h.els.get('transferToast').hidden, true);
+
+    await settleBlobs();
+    assert.equal(await h.transfer.syncClipboardBeforePaste(), true);
+    h.blur();
+    h.show();
+    assert.equal(await h.transfer.syncClipboardBeforePaste(), true);
+    assert.equal(h.xhrCalls.length, 0);
+
+    // Media without a bitmap still only marks the remote clipboard as newer.
+    await h.transfer.handleRemoteMessage({ type: 'clipboard-rich' });
+    await settle();
+    assert.equal(h.fetchCalls.length, 1);
+  } finally {
+    clock.restore();
+  }
+});
+
+test('remote image offers Copy when the browser refuses or the page was left, then Download', async () => {
+  const clock = createFakeClock();
+  try {
+    const h = createClipboardHarness();
+    h.setFetchHandler(async () => ({ ok: true, status: 200, blob: async () => remotePng() }));
+    const action = h.els.get('transferToastAction');
+
+    h.setImageWriteHandler(async () => { throw new Error('NotAllowedError'); });
+    await h.transfer.handleRemoteMessage({ type: 'clipboard-rich', image: true });
+    await settle();
+    assert.equal(h.imageWrites.length, 1);
+    assert.equal(action.textContent, 'Copy');
+    action.onclick();
+    await settle();
+    assert.equal(h.imageWrites.length, 2);
+    assert.equal(action.textContent, 'Download');
+
+    // Left during the fetch: a newer local copy must not be overwritten unasked.
+    h.setImageWriteHandler(async () => {});
+    const gate = deferred();
+    h.setFetchHandler(async () => { await gate.promise; return { ok: true, status: 200, blob: async () => remotePng() }; });
+    await h.transfer.handleRemoteMessage({ type: 'clipboard-rich', image: true });
+    h.blur();
+    h.show();
+    gate.resolve();
+    await settle();
+    assert.equal(h.imageWrites.length, 2);
+    assert.equal(action.textContent, 'Copy');
+    action.onclick();
+    await settle();
+    assert.equal(h.imageWrites.length, 3);
+  } finally {
+    clock.restore();
+  }
+});
+
+test('remote image is dropped after a newer copy or a session change, and errors are shown', async () => {
+  const clock = createFakeClock();
+  try {
+    const h = createClipboardHarness();
+    for (const supersede of [
+      () => h.transfer.handleRemoteMessage({ type: 'clipboard-text', text: 'newer' }),
+      () => h.setSession({ id: 'sess-B' }),
+    ]) {
+      const gate = deferred();
+      h.setFetchHandler(async () => { await gate.promise; return { ok: true, status: 200, blob: async () => remotePng() }; });
+      await h.transfer.handleRemoteMessage({ type: 'clipboard-rich', image: true });
+      await supersede();
+      gate.resolve();
+      await settle();
+      assert.equal(h.imageWrites.length, 0);
+    }
+
+    const fail = (status, error) => h.setFetchHandler(async () => ({
+      ok: false, status, text: async () => JSON.stringify({ error }),
+    }));
+    fail(404, 'No image on the clipboard.');
+    await h.transfer.handleRemoteMessage({ type: 'clipboard-rich', image: true });
+    await settle();
+    assert.equal(h.els.get('transferToast').hidden, true);
+    fail(413, 'Clipboard image exceeds 32 MB limit.');
+    await h.transfer.handleRemoteMessage({ type: 'clipboard-rich', image: true });
+    await settle();
+    assert.equal(h.els.get('transferToastText').textContent, 'Clipboard image exceeds 32 MB limit.');
+  } finally {
+    clock.restore();
+  }
+});

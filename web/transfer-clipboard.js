@@ -7,6 +7,7 @@ export { extractClipboardData };
 
 const CLIPBOARD_POST_TIMEOUT_MS = 5000;
 const CLIPBOARD_GET_TIMEOUT_MS = 10000;
+const CLIPBOARD_IMAGE_TIMEOUT_MS = 120000;
 const PASTE_UPLOAD_STALL_TIMEOUT_MS = 10000;
 
 function linkAbort(parentSignal, timeoutMs = 0) {
@@ -47,6 +48,8 @@ export function installClipboard({
   let clipboardGetInFlight = null;
   let clipboardGetDirty = false;
   let clipboardGetAbort = null;
+  let clipboardImageAbort = null;
+  let snapshotSeq = 0;
   let clipboardPostAbort = null;
   let clipboardPostChain = Promise.resolve();
   let clipboardPostInFlight = 0;
@@ -63,6 +66,11 @@ export function installClipboard({
   let lastSessionKey = null;
   let clipboardToastActive = false;
   let pasteHintShown = false;
+
+  function abortClipboardGets() {
+    try { clipboardGetAbort?.abort(); } catch {}
+    try { clipboardImageAbort?.abort(); } catch {}
+  }
 
   function clearActiveClipboardToast(restoreFocus = false) {
     if (!clipboardToastActive) return;
@@ -170,7 +178,7 @@ export function installClipboard({
     clipboardGetDirty = false;
     pasteHintShown = false;
     clearActiveClipboardToast();
-    try { clipboardGetAbort?.abort(); } catch {}
+    abortClipboardGets();
     try { clipboardPostAbort?.abort(); } catch {}
   }
 
@@ -251,7 +259,11 @@ export function installClipboard({
     }
   }
 
-  async function fetchClipboardJson(method = 'GET', body, { signal, timeoutMs = 0 } = {}) {
+  function fetchClipboardJson(method = 'GET', body, opts) {
+    return fetchClipboard('/api/clipboard', method, body, opts);
+  }
+
+  async function fetchClipboard(path, method, body, { signal, timeoutMs = 0, blob = false } = {}) {
     const { controller, isTimedOut, cleanup } = linkAbort(signal, timeoutMs);
     const makeAbortErr = () => (isTimedOut()
       ? Object.assign(new Error(t('transfer.networkError')), { timedOut: true })
@@ -267,7 +279,7 @@ export function installClipboard({
     });
     try {
       return await Promise.race([
-        api('/api/clipboard', method, body, { signal: controller.signal }),
+        api(path, method, body, { signal: controller.signal, blob }),
         abortPromise,
       ]);
     } catch (err) {
@@ -308,7 +320,7 @@ export function installClipboard({
     pendingRemoteAfterPost = false;
     pendingRemoteAfterPostSessionKey = null;
     clipboardGetDirty = false;
-    try { clipboardGetAbort?.abort(); } catch {}
+    abortClipboardGets();
     const commitRes = await api('/api/clipboard', 'POST', payload);
     if (commitSess && activeSessionKey() === commitSess && commitVersion === remoteClipboardVersion) {
       remoteOwnsClipboard = false;
@@ -413,7 +425,7 @@ export function installClipboard({
       pendingRemoteAfterPost = false;
       pendingRemoteAfterPostSessionKey = null;
       clipboardGetDirty = false;
-      try { clipboardGetAbort?.abort(); } catch {}
+      abortClipboardGets();
       const postLink = linkAbort(signal);
       const postCtrl = postLink.controller;
       clipboardPostAbort = postCtrl;
@@ -474,9 +486,10 @@ export function installClipboard({
   function snapshotLocalForRemoteOwnership(version) {
     remoteOwnsClipboard = true;
     leftSinceRemoteOwnership = Boolean(document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+    const seq = ++snapshotSeq;
     localSnapshot = (async () => {
       const local = await readLocalClipboard();
-      if (version === remoteClipboardVersion && local && local.kind !== 'empty') {
+      if (seq === snapshotSeq && version === remoteClipboardVersion && local && local.kind !== 'empty') {
         lastLocalSig = local.sig;
       }
     })();
@@ -594,6 +607,85 @@ export function installClipboard({
     }
   }
 
+  async function receiveRemoteImage(text, version, sessKey) {
+    const isCurrent = () => activeSessionKey() === sessKey && version === remoteClipboardVersion;
+    const controller = new AbortController();
+    clipboardImageAbort = controller;
+    let image;
+    try {
+      image = await fetchClipboard('/api/clipboard/image', 'GET', undefined, {
+        signal: controller.signal, timeoutMs: CLIPBOARD_IMAGE_TIMEOUT_MS, blob: true,
+      });
+    } catch (err) {
+      // 404: the image is gone from the remote clipboard, or it is not one that can be converted.
+      if (err?.name !== 'AbortError' && err?.status !== 404 && isCurrent()) {
+        showTransferToast(err.message, { autoHideMs: 4000 });
+      }
+      return;
+    } finally {
+      if (clipboardImageAbort === controller) clipboardImageAbort = null;
+    }
+    if (!isCurrent()) return;
+
+    const canWrite = Boolean(navigator.clipboard?.write) && typeof ClipboardItem === 'function';
+    const write = () => {
+      const parts = { 'image/png': image };
+      if (text) parts['text/plain'] = new Blob([text], { type: 'text/plain' });
+      return navigator.clipboard.write([new ClipboardItem(parts)]);
+    };
+    const showImageToast = (actionLabel, action) => {
+      clipboardToastActive = true;
+      showTransferToast(t('transfer.copiedOn', { name: getHostName() }), {
+        actionLabel,
+        onAction: () => {
+          if (isCurrent()) void action();
+          else clearActiveClipboardToast();
+        },
+        autoHideMs: 8000,
+      });
+    };
+    const closeToast = () => {
+      clipboardToastActive = false;
+      hideTransferToast();
+      restoreStageFocus?.();
+    };
+    const offerDownload = () => showImageToast(t('transfer.download'), () => {
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(image);
+      link.href = url;
+      link.download = `clipboard-${Date.now()}.png`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      closeToast();
+    });
+    if (!canWrite) {
+      offerDownload();
+      return;
+    }
+    const offerCopy = () => showImageToast(t('transfer.copy'), async () => {
+      try {
+        await write();
+        if (isCurrent()) closeToast();
+      } catch {
+        if (isCurrent()) offerDownload();
+      }
+    });
+    // Someone who left the page meanwhile may have copied something else there: ask first.
+    if (leftSinceRemoteOwnership || document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus())) {
+      offerCopy();
+      return;
+    }
+    try {
+      await write();
+      // The browser re-encodes the image, so read back what a later paste will be compared with.
+      if (isCurrent()) snapshotLocalForRemoteOwnership(version);
+    } catch {
+      if (isCurrent()) offerCopy();
+    }
+  }
+
   function scheduleClipboardGet(sessKey) {
     const cur = sessKey || activeSessionKey();
     if (!cur) return Promise.resolve();
@@ -650,8 +742,11 @@ export function installClipboard({
       pendingRemoteAfterPost = false;
       pendingRemoteAfterPostSessionKey = null;
       clipboardGetDirty = false;
-      try { clipboardGetAbort?.abort(); } catch {}
-      snapshotLocalForRemoteOwnership(++remoteClipboardVersion);
+      abortClipboardGets();
+      const version = ++remoteClipboardVersion;
+      snapshotLocalForRemoteOwnership(version);
+      // Not awaited: later control messages must not wait for a large image.
+      if (msg.image === true) void receiveRemoteImage(typeof msg.text === 'string' ? msg.text : '', version, sessKey);
       return;
     }
     if (msg.type === 'clipboard-file') {
@@ -661,7 +756,7 @@ export function installClipboard({
       pendingRemoteAfterPost = false;
       pendingRemoteAfterPostSessionKey = null;
       clipboardGetDirty = false;
-      try { clipboardGetAbort?.abort(); } catch {}
+      abortClipboardGets();
       snapshotLocalForRemoteOwnership(++remoteClipboardVersion);
     }
     if (msg.type === 'clipboard-text') {
@@ -681,7 +776,7 @@ export function installClipboard({
         return;
       }
       clipboardGetDirty = false;
-      try { clipboardGetAbort?.abort(); } catch {}
+      abortClipboardGets();
       scheduleRemoteClipboardWrite(msg.text, version, sessKey);
       return;
     }
@@ -728,7 +823,7 @@ export function installClipboard({
     pendingRemoteAfterPost = false;
     pendingRemoteAfterPostSessionKey = null;
     clipboardGetDirty = false;
-    try { clipboardGetAbort?.abort(); } catch {}
+    abortClipboardGets();
     snapshotLocalForRemoteOwnership(++remoteClipboardVersion);
   }
 

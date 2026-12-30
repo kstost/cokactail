@@ -13,6 +13,7 @@ final class PlatformTransfer {
     }
 
     nonisolated static let maxClipboardTextBytes = 2 * 1024 * 1024
+    nonisolated static let maxClipboardImageBytes = 32 * 1024 * 1024
     nonisolated static let maxRelativePathDepth = 32
     nonisolated static let maxRelativePathBytes = 1024
     nonisolated static let maxSegmentBytes = 255
@@ -70,6 +71,34 @@ final class PlatformTransfer {
               let text = pasteboard.string(forType: .string),
               text.utf8.count <= Self.maxClipboardTextBytes else { return "" }
         return text
+    }
+
+    /// The bitmap type to hand to a viewer: PNG as it is, otherwise one that can be converted to PNG.
+    private static func imageType(in types: [NSPasteboard.PasteboardType]) -> NSPasteboard.PasteboardType? {
+        if types.contains(.png) { return .png }
+        if types.contains(.tiff) { return .tiff }
+        return types.first { UTType($0.rawValue)?.conforms(to: .image) == true }
+    }
+
+    /// The image on the pasteboard as PNG, the one image format browsers can write to a clipboard.
+    func clipboardImagePNG() async throws -> Data {
+        guard !isConcealedPasteboard(pasteboard),
+              let type = Self.imageType(in: pasteboard.types ?? []),
+              let data = pasteboard.data(forType: type) else {
+            throw PlatformError("No image on the clipboard.", status: 404)
+        }
+        var png = data
+        if type != .png {
+            // Encoding a full-screen image takes a while, so it stays off the main thread.
+            png = try await HTTPFileIO.run {
+                NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) ?? Data()
+            }
+        }
+        guard !png.isEmpty else { throw PlatformError("No image on the clipboard.", status: 404) }
+        guard png.count <= Self.maxClipboardImageBytes else {
+            throw PlatformError("Clipboard image exceeds 32 MB limit.", status: 413)
+        }
+        return png
     }
 
     func setClipboardText(_ text: String) throws {
@@ -602,7 +631,14 @@ final class PlatformTransfer {
         let text = pb.string(forType: .string)
         let hasNonEmptyText = text.map { !$0.isEmpty } ?? false
         if hasImageOrAttachment || htmlHasMedia || (!types.isEmpty && !hasNonEmptyText) {
-            emit(["type": "clipboard-rich"])
+            var payload: [String: Any] = ["type": "clipboard-rich"]
+            if Self.imageType(in: types) != nil {
+                // The viewer fetches the image itself from /api/clipboard/image.
+                payload["image"] = true
+                // Spreadsheets and the like copy text along with a picture of it.
+                if let text, !text.isEmpty, text.utf8.count <= 64 * 1024 { payload["text"] = text }
+            }
+            emit(payload)
             return
         }
 

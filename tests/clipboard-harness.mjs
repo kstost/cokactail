@@ -231,6 +231,7 @@ export function createClipboardHarness({ session = { id: 'sess-A' }, clipboard =
   };
   globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
 
+  globalThis.ClipboardItem = class { constructor(parts) { this.parts = parts; this.types = Object.keys(parts); } async getType(type) { return this.parts[type]; } };
   let localText = '';
   let localItems = null;
   const writeCalls = [];
@@ -238,7 +239,14 @@ export function createClipboardHarness({ session = { id: 'sess-A' }, clipboard =
     localText = text;
   };
 
+  const imageWrites = [];
+  let imageWriteHandler = async (items) => { localItems = items; };
+
   const defaultClipboard = {
+    async write(items) {
+      imageWrites.push(items);
+      return imageWriteHandler(items);
+    },
     async read() {
       if (localItems !== null) return localItems;
       return [];
@@ -344,10 +352,12 @@ export function createClipboardHarness({ session = { id: 'sess-A' }, clipboard =
     fetchCalls,
     xhrCalls,
     writeCalls,
+    imageWrites,
     execCalls,
     setExecCommand(fn) { execCommandHandler = fn; },
     setLocalText(t) { localText = t; localItems = null; },
     setLocalItems(items) { localItems = items; },
+    setImageWriteHandler(fn) { imageWriteHandler = fn; },
     setWriteHandler(fn) { writeHandler = fn; },
     setFetchHandler(fn) { fetchHandler = fn; },
     setXhrHandler(fn) { xhrHandler = fn; },

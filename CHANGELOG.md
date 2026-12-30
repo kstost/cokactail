@@ -3,6 +3,10 @@
 All notable changes are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## CokacRemote 1.4.11 (unreleased)
+
+- **Copied images reach the connecting device**: an image copied on this Mac, such as a screenshot taken with `⌃⇧⌘4`, now goes to the clipboard of the device you connect from, as text already did. Where the browser does not allow that by itself, a Copy button appears. Images of up to 32 MB as PNG are sent.
+
 ## CokacRemote 1.4.10 (unreleased)
 
 - **Remote Unlock and remote access at the login window are removed**: nothing of CokacRemote runs as root any more. A locked Mac can still be unlocked remotely: open its address and type the account password. A Mac that has restarted can be reached only after someone has logged in at it. The menu item, the checkbox and `cokacremote login-window` are gone. If an earlier version had turned these on, this one removes the background service and the root-owned files the first time it starts, and says so if it could not.
