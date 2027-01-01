@@ -37,11 +37,13 @@ static uint64_t seconds_now(void) {
 #endif
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
-#define SESSION_IDLE 120
-#define SESSION_LIMIT (12 * 3600)
+// A sign-in ends only after this long without a request from the page, which pings
+// every 30 seconds. There is no limit on its total length. Keep this bounded: a page
+// that goes away without logging out holds one of the session slots until then.
+#define SESSION_IDLE (30 * 60)
 
 typedef struct {
-    uint64_t id, issued, last, download_until;
+    uint64_t id, last, download_until;
     char peer[64], token[65], download[65];
 } grant;
 typedef struct {
@@ -117,7 +119,7 @@ bool tr_auth_has_password(tr_auth *a) {
 }
 
 static bool live(const grant *g, uint64_t now) {
-    return g->id && now - g->last < SESSION_IDLE && now - g->issued < SESSION_LIMIT;
+    return g->id && now - g->last < SESSION_IDLE;
 }
 
 bool tr_auth_live(tr_auth *a, uint64_t id) {
@@ -211,7 +213,7 @@ static int login(tr_auth *a, const char *peer, const char *body, size_t len, tr_
         memset(g, 0, sizeof(*g));
         if (!new_token(g->token)) break;
         g->id = ++a->next_id;
-        g->issued = g->last = now;
+        g->last = now;
         snprintf(g->peer, sizeof(g->peer), "%s", peer);
         snprintf(out->json, sizeof(out->json), "{\"session\":\"%s\"}", g->token);
         return 200;

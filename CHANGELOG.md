@@ -3,6 +3,12 @@
 All notable changes are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## CokacRemote 1.4.14 (unreleased)
+
+- **A connection in use is no longer cut after 12 hours**: a sign-in used to end 12 hours after the password was entered, even in the middle of work. That limit is gone. A viewer left open now stays signed in, so lock the screen of the device you connect from.
+- **Short interruptions no longer ask for the password**: a sign-in now lasts 30 minutes without contact instead of 2, so it outlives a short sleep or network outage.
+- **The password prompt says why it came back**: when a sign-in has ended, the prompt now says so instead of appearing without a reason.
+
 ## CokacRemote 1.4.13 (unreleased)
 
 - **Newer encryption library**: the connection now uses Mbed TLS 3.6.8 instead of 3.6.4, which brings the security fixes published since June 2025.

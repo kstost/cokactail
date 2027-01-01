@@ -1,4 +1,14 @@
-#include "PasswordAuth.h"
+// Built together with the code under test, so that its clock can be moved forward.
+#include <time.h>
+static time_t clock_offset;
+static int test_clock_gettime(clockid_t id, struct timespec *ts) {
+    int result = clock_gettime(id, ts);
+    ts->tv_sec += clock_offset;
+    return result;
+}
+#define clock_gettime test_clock_gettime
+#include "../shared/auth/PasswordAuth.c"
+#undef clock_gettime
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
@@ -14,7 +24,7 @@ static int request(tr_auth *auth, const char *method, const char *path, const ch
     return tr_auth_route(auth, peer, method, path, token, cookie, body, body ? strlen(body) : 0, &reply);
 }
 
-static int login(tr_auth *auth, const char *password) {
+static int sign_in(tr_auth *auth, const char *password) {
     return request(auth, "POST", "/api/auth/password", NULL, NULL, password);
 }
 
@@ -30,7 +40,7 @@ int main(void) {
     assert(tr_password_record_valid(verifier));
     tr_auth *auth = tr_auth_create("invalid");
     assert(!tr_auth_has_password(auth) && !tr_auth_has_password(NULL));
-    assert(login(auth, password) == 401 && strstr(reply.json, "password-unset"));
+    assert(sign_in(auth, password) == 401 && strstr(reply.json, "password-unset"));
     // Peer discovery and the reverse-control handshake need no password, even before one is set.
     assert(request(auth, "GET", "/api/device", NULL, NULL, NULL) == 0 && !reply.id);
     assert(request(auth, "POST", "/api/control-state", NULL, NULL, NULL) == 0 && !reply.id);
@@ -50,8 +60,8 @@ int main(void) {
     for (unsigned i = 0; i < sizeof(blocked)/sizeof(*blocked); ++i)
         for (unsigned m = 0; m < sizeof(methods)/sizeof(*methods); ++m)
             assert(request(auth, methods[m], blocked[i], NULL, NULL, NULL) == 401);
-    assert(login(auth, "long phrase with spaces") == 401);
-    assert(login(auth, password) == 200);
+    assert(sign_in(auth, "long phrase with spaces") == 401);
+    assert(sign_in(auth, password) == 200);
     assert(sscanf(reply.json, "{\"session\":\"%64[0-9a-f]", token) == 1 && strlen(token) == 64);
     assert(request(auth, "POST", "/api/offer", token, NULL, NULL) == 0);
     uint64_t id = reply.id;
@@ -69,15 +79,36 @@ int main(void) {
     assert(!tr_auth_live(auth, id));
     assert(request(auth, "GET", "/api/files/download", NULL, cookie, NULL) == 401);
     assert(request(auth, "GET", "/api/status", token, NULL, NULL) == 401);
-    assert(login(auth, password) == 200);
+    assert(sign_in(auth, password) == 200);
     assert(sscanf(reply.json, "{\"session\":\"%64[0-9a-f]", token) == 1);
     assert(request(auth, "GET", "/api/status", token, NULL, NULL) == 0);
     id = reply.id;
     tr_auth_replace(auth, other);
     assert(!tr_auth_live(auth, id));
     assert(request(auth, "GET", "/api/status", token, NULL, NULL) == 401);
-    for (int i = 0; i < 5; ++i) assert(login(auth, "wrong") == 401);
-    assert(login(auth, password) == 429 && reply.retry_after > 0);
+    for (int i = 0; i < 5; ++i) assert(sign_in(auth, "wrong") == 401);
+    assert(sign_in(auth, password) == 429 && reply.retry_after > 0);
+    tr_auth_free(auth);
+
+    // A sign-in that keeps in contact has no total limit; 30 minutes of silence end it.
+    auth = tr_auth_create(verifier);
+    assert(sign_in(auth, password) == 200);
+    assert(sscanf(reply.json, "{\"session\":\"%64[0-9a-f]", token) == 1);
+    for (int i = 0; i < 3 * 24 * 3; ++i) { // three days, 20 minutes at a time
+        clock_offset += 20 * 60;
+        assert(request(auth, "POST", "/api/auth/ping", token, NULL, NULL) == 200);
+    }
+    id = reply.id;
+    clock_offset += 29 * 60;
+    assert(tr_auth_live(auth, id));
+    clock_offset += 60;
+    assert(!tr_auth_live(auth, id));
+    assert(request(auth, "POST", "/api/auth/ping", token, NULL, NULL) == 401);
+    // Abandoned sign-ins fill the slots only until they expire.
+    for (int i = 0; i < 64; ++i) assert(sign_in(auth, password) == 200);
+    assert(sign_in(auth, password) == 503);
+    clock_offset += 30 * 60;
+    assert(sign_in(auth, password) == 200);
     tr_auth_free(auth);
     puts("Password authentication passed");
 }

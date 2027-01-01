@@ -49,6 +49,16 @@ export function sessionHeaders() {
   return session ? { 'X-CokacRemote-Session': session } : {};
 }
 
+// Tells the page loaded after a sign-in ended why it asks for the password again.
+const ENDED_KEY = 'cokacremote.signInEnded';
+export function takeSignInEnded() {
+  try {
+    const ended = sessionStorage.getItem(ENDED_KEY) === '1';
+    sessionStorage.removeItem(ENDED_KEY);
+    return ended;
+  } catch { return false; }
+}
+
 export function logout() {
   generation++;
   clearInterval(heartbeat);
@@ -80,6 +90,7 @@ export async function login(password) {
       });
       if (response.status === 401 && attempt === generation) {
         logout();
+        try { sessionStorage.setItem(ENDED_KEY, '1'); } catch {}
         location.reload();
       }
     } catch { /* Network interruption. Reuse the current grant while it is valid. */ }

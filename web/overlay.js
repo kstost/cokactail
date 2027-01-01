@@ -1,4 +1,4 @@
-import { api, login, logout, sessionHeaders } from './api.js';
+import { api, login, logout, sessionHeaders, takeSignInEnded } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
 import { getLanguage, t } from './i18n.js';
 import { formatNetworkPath } from './panels.js';
@@ -642,7 +642,9 @@ export function initOverlay({
   const showAuth = (code = '', message = '') => {
     code = code || '';
     ko = getLanguage() === 'ko';
-    passwordMode = code.startsWith('password-') || Boolean(Object.keys(sessionHeaders()).length);
+    const signedIn = Boolean(Object.keys(sessionHeaders()).length);
+    const ended = takeSignInEnded() || signedIn;
+    passwordMode = code.startsWith('password-') || signedIn;
     if (passwordMode) logout();
     const prompt = ko ? '원격 접속 비밀번호를 입력하세요' : 'Enter the remote password';
     const label = passwordMode ? (ko ? '비밀번호' : 'Password') : t('conn.authPlaceholder');
@@ -656,6 +658,10 @@ export function initOverlay({
     if (code === 'password-unset') {
       message = ko ? '호스트에 원격 접속 비밀번호가 없습니다. 호스트의 CokacRemote 창에서 먼저 설정하세요.'
                    : 'This host has no remote password yet. Set one in the CokacRemote window on the host first.';
+    }
+    if (!message && ended && code === 'password-required') {
+      message = ko ? '로그인이 끝났습니다. 30분 넘게 연결이 없었거나, 호스트가 다시 시작되었거나, 비밀번호가 바뀌었을 수 있습니다.'
+                   : 'Your sign-in has ended. The host may have been out of reach for 30 minutes, restarted, or given a new password.';
     }
     $('authError').textContent = message;
     $('authError').hidden = !message;
