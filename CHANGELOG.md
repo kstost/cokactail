@@ -3,6 +3,10 @@
 All notable changes are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## CokacRemote 1.4.15 (unreleased)
+
+- **An image taken with the Copy button is no longer sent back**: after an image copied on this Mac was put on the connecting device's clipboard with the Copy button, pasting it into the remote screen uploaded it to this Mac again and replaced the original on its clipboard. It is now recognized as the Mac's own image, as it already was when copied automatically.
+
 ## CokacRemote 1.4.14 (unreleased)
 
 - **A connection in use is no longer cut after 12 hours**: a sign-in used to end 12 hours after the password was entered, even in the middle of work. That limit is gone. A viewer left open now stays signed in, so lock the screen of the device you connect from.

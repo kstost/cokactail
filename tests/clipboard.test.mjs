@@ -604,6 +604,48 @@ test('remote image offers Copy when the browser refuses or the page was left, th
   }
 });
 
+test('remote image copied with the Copy button is not sent back on paste', async () => {
+  for (const reason of ['refused', 'left']) {
+    const clock = createFakeClock();
+    try {
+      const h = createClipboardHarness();
+      const gate = deferred();
+      h.setFetchHandler(async () => { await gate.promise; return { ok: true, status: 200, blob: async () => remotePng() }; });
+      let refuse = reason === 'refused';
+      h.setImageWriteHandler(async (items) => {
+        if (refuse) { refuse = false; throw new Error('NotAllowedError'); }
+        h.setLocalItems(items);
+      });
+      await h.transfer.handleRemoteMessage({ type: 'clipboard-rich', image: true });
+      if (reason === 'left') { h.blur(); h.show(); }
+      gate.resolve();
+      await settle();
+      const action = h.els.get('transferToastAction');
+      assert.equal(action.textContent, 'Copy');
+      action.onclick();
+      await settleBlobs();
+
+      h.blur();
+      h.show();
+      const pasted = h.transfer.syncClipboardBeforePaste();
+      await settleBlobs();
+      assert.equal(h.xhrCalls.length, 0, reason);
+      assert.equal(await pasted, true);
+
+      // An image copied on this device afterwards is still sent.
+      const local = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2])], { type: 'image/png' });
+      h.setLocalItems([{ types: ['image/png'], getType: async () => local }]);
+      h.blur();
+      h.show();
+      void h.transfer.syncClipboardBeforePaste();
+      await settleBlobs();
+      assert.equal(h.xhrCalls.length, 1, reason);
+    } finally {
+      clock.restore();
+    }
+  }
+});
+
 test('remote image is dropped after a newer copy or a session change, and errors are shown', async () => {
   const clock = createFakeClock();
   try {

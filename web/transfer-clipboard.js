@@ -667,7 +667,11 @@ export function installClipboard({
     const offerCopy = () => showImageToast(t('transfer.copy'), async () => {
       try {
         await write();
-        if (isCurrent()) closeToast();
+        if (isCurrent()) {
+          // As below: a later paste must not send the host its own image back.
+          snapshotLocalForRemoteOwnership(version);
+          closeToast();
+        }
       } catch {
         if (isCurrent()) offerDownload();
       }
